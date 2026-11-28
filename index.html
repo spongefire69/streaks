@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Daily Streaks</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#18202b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Streaks">
+<style>
+:root {
+  --bg: #eef1f4; --surface: #ffffff; --fg: #18202b; --muted: #5d6877; --line: #d9dfe6;
+  --accent: #e8a317; --accent-ink: #1d1503; --accent-soft: #fbeac4; --danger: #b3261e;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-num: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #11161d; --surface: #19202a; --fg: #e8edf3; --muted: #93a0b0; --line: #2a3441;
+    --accent: #f2b53a; --accent-ink: #1d1503; --accent-soft: #3a2e12; --danger: #f2867e;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-top: calc(env(safe-area-inset-top, 0px) + 28px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 40px);
+  -webkit-tap-highlight-color: transparent;
+}
+[hidden] { display: none !important; }
+.wrap { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+header { display: flex; flex-direction: column; gap: 4px; }
+.eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+h1 { font-weight: 800; font-size: clamp(28px, 7vw, 40px); line-height: 1.05; margin: 0; letter-spacing: -.02em; text-wrap: balance; }
+.summary { color: var(--muted); margin: 4px 0 0; }
+
+.habits { display: flex; flex-direction: column; gap: 10px; }
+.habit { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px;
+  display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; }
+.habit.done { border-color: var(--accent); }
+.check { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--line); background: transparent;
+  display: grid; place-items: center; cursor: pointer; color: transparent; transition: background .15s, border-color .15s, transform .1s; }
+.check:active { transform: scale(.94); }
+.habit.done .check { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.check svg { width: 22px; height: 22px; }
+.mid { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.name { font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
+.week { display: flex; gap: 5px; }
+.day { width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--line); background: transparent; padding: 0;
+  font: 600 10px/1 var(--font-num); color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.day.on { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); }
+.day.today { outline: 1.5px solid var(--muted); outline-offset: 1px; }
+.streak { text-align: right; display: flex; flex-direction: column; align-items: flex-end; }
+.streak .n { font: 700 28px/1 var(--font-num); font-variant-numeric: tabular-nums; }
+.habit.done .streak .n { color: var(--accent); }
+.streak .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.streak .best { font: 500 11px var(--font-num); color: var(--muted); margin-top: 4px; }
+.row-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; margin-top: -6px; }
+.link { background: none; border: none; color: var(--muted); font: 500 13px var(--font-body); cursor: pointer; padding: 4px 6px; border-radius: 4px; }
+.link.danger { color: var(--danger); }
+
+.add { display: flex; gap: 8px; flex-wrap: wrap; }
+.add input { flex: 1 1 220px; min-width: 0; height: 46px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface);
+  color: var(--fg); font: 400 16px var(--font-body); padding: 0 14px; }
+.add input::placeholder { color: var(--muted); }
+.btn { height: 46px; padding: 0 18px; border-radius: 12px; border: none; background: var(--fg); color: var(--bg); font: 600 15px var(--font-body); cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.empty { border: 1.5px dashed var(--line); border-radius: 14px; padding: 24px 20px; display: flex; flex-direction: column; gap: 12px; }
+.empty p { margin: 0; color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 999px; padding: 6px 12px; font: 500 13px var(--font-body); cursor: pointer; }
+
+.backup { border-top: 1px solid var(--line); padding-top: 16px; display: flex; flex-direction: column; gap: 8px; }
+.backup .row { display: flex; gap: 8px; flex-wrap: wrap; }
+.ghost { height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--fg); font: 500 14px var(--font-body); cursor: pointer; }
+.note { font-size: 13px; color: var(--muted); margin: 0; }
+.note.warn { color: var(--danger); }
+
+@media (max-width: 420px) {
+  .habit { gap: 12px; padding: 12px; }
+  .day { width: 22px; height: 24px; }
+  .week { gap: 4px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="eyebrow" id="today-label">Today</span>
+    <h1 id="headline">Your habits</h1>
+    <p class="summary" id="summary"></p>
+  </header>
+
+  <section class="habits" id="habits" aria-live="polite"></section>
+
+  <div class="empty" id="empty" hidden>
+    <p>No habits yet. Add one below, or start with one of these:</p>
+    <div class="chips" id="chips"></div>
+  </div>
+
+  <form class="add" id="add-form" autocomplete="off">
+    <input id="new-habit" type="text" maxlength="60" placeholder="New habit, e.g. Read 10 pages" aria-label="New habit name">
+    <button class="btn" type="submit">Add habit</button>
+  </form>
+
+  <section class="backup">
+    <p class="note">Your habits are saved on this device only. Save a backup now and then so you don't lose your streaks if you clear your browser or switch phones.</p>
+    <div class="row">
+      <button class="ghost" type="button" id="export">Save backup</button>
+      <button class="ghost" type="button" id="import">Restore backup</button>
+      <input type="file" id="import-file" accept="application/json,.json" hidden>
+    </div>
+    <p class="note" id="status"></p>
+  </section>
+</div>
+
+<script>
+(() => {
+  const SUGGESTIONS = ["Read 10 pages", "Walk 20 minutes", "Drink 8 glasses of water", "Stretch", "No phone after 10pm"];
+  const KEY = "daily-streaks-v1";
+  let habits = [];      // {id, name, days: ["YYYY-MM-DD"]}
+  let confirmId = null;
+
+  const $ = (id) => document.getElementById(id);
+  const pad = (n) => String(n).padStart(2, "0");
+  const key = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const todayKey = () => key(new Date());
+
+  function clean(data) {
+    return Array.isArray(data?.habits) ? data.habits.filter(h => h && h.id && typeof h.name === "string")
+      .map(h => ({ id: String(h.id), name: h.name.slice(0, 60), days: Array.isArray(h.days) ? [...new Set(h.days.filter(d => /^\d{4}-\d\d-\d\d$/.test(d)))].sort() : [] })) : [];
+  }
+  function load() { try { habits = clean(JSON.parse(localStorage.getItem(KEY) || "{}")); } catch { habits = []; } }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify({ habits })); }
+    catch { setStatus("Couldn't save on this device. Private browsing mode may be blocking storage.", true); }
+  }
+  function setStatus(t, warn) { const s = $("status"); s.textContent = t; s.classList.toggle("warn", !!warn); }
+
+  function currentStreak(days) {
+    const set = new Set(days);
+    let d = new Date();
+    if (!set.has(key(d))) d = addDays(d, -1); // not done yet today: streak still alive from yesterday
+    let n = 0;
+    while (set.has(key(d))) { n++; d = addDays(d, -1); }
+    return n;
+  }
+  function bestStreak(days) {
+    let best = 0, run = 0, prev = null;
+    for (const k of days) {
+      const [y, m, dd] = k.split("-").map(Number);
+      const cur = new Date(y, m - 1, dd);
+      run = prev && key(addDays(prev, 1)) === k ? run + 1 : 1;
+      best = Math.max(best, run); prev = cur;
+    }
+    return best;
+  }
+
+  const CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const DOW = ["S", "M", "T", "W", "T", "F", "S"];
+
+  function render() {
+    const now = new Date(), tk = todayKey();
+    $("today-label").textContent = now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+    const doneCount = habits.filter(h => h.days.includes(tk)).length;
+    if (habits.length) {
+      $("headline").textContent = doneCount === habits.length ? "All done today" : `${doneCount} of ${habits.length} done today`;
+      $("summary").textContent = "Tap the circle when you've done a habit today. Tap a day in the strip to fix a missed check-in.";
+    } else {
+      $("headline").textContent = "Your habits";
+      $("summary").textContent = "Add the things you want to do every day. Check them off and watch the streak grow.";
+    }
+    $("empty").hidden = habits.length > 0;
+
+    const list = $("habits");
+    list.replaceChildren();
+    for (const h of habits) {
+      const done = h.days.includes(tk);
+      const streak = currentStreak(h.days), best = bestStreak(h.days);
+      const row = document.createElement("article");
+      row.className = "habit" + (done ? " done" : "");
+
+      const btn = document.createElement("button");
+      btn.className = "check"; btn.type = "button"; btn.innerHTML = CHECK_SVG;
+      btn.setAttribute("aria-pressed", String(done));
+      btn.setAttribute("aria-label", (done ? "Undo " : "Mark done: ") + h.name);
+      btn.onclick = () => toggle(h.id, tk);
+
+      const mid = document.createElement("div"); mid.className = "mid";
+      const name = document.createElement("div"); name.className = "name"; name.textContent = h.name;
+      const week = document.createElement("div"); week.className = "week";
+      for (let i = 6; i >= 0; i--) {
+        const d = addDays(now, -i), k = key(d), on = h.days.includes(k);
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "day" + (on ? " on" : "") + (i === 0 ? " today" : "");
+        b.textContent = DOW[d.getDay()];
+        b.title = d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + (on ? " · done" : "");
+        b.setAttribute("aria-pressed", String(on));
+        b.setAttribute("aria-label", `${h.name}, ${b.title}`);
+        b.onclick = () => toggle(h.id, k);
+        week.append(b);
+      }
+      mid.append(name, week);
+
+      const st = document.createElement("div"); st.className = "streak";
+      st.innerHTML = '<span class="n"></span><span class="lbl"></span><span class="best"></span>';
+      st.querySelector(".n").textContent = streak;
+      st.querySelector(".lbl").textContent = streak === 1 ? "day in a row" : "days in a row";
+      st.querySelector(".best").textContent = `best ${best} · ${h.days.length} total`;
+
+      const actions = document.createElement("div"); actions.className = "row-actions";
+      if (confirmId === h.id) {
+        const no = document.createElement("button"); no.className = "link"; no.type = "button";
+        no.textContent = "Keep it"; no.onclick = () => { confirmId = null; render(); };
+        const yes = document.createElement("button"); yes.className = "link danger"; yes.type = "button";
+        yes.textContent = "Delete habit and its history"; yes.onclick = () => remove(h.id);
+        actions.append(no, yes);
+      } else {
+        const del = document.createElement("button"); del.className = "link"; del.type = "button";
+        del.textContent = "Remove"; del.onclick = () => { confirmId = h.id; render(); };
+        actions.append(del);
+      }
+      row.append(btn, mid, st, actions);
+      list.append(row);
+    }
+  }
+
+  function changed() { save(); render(); }
+  function toggle(id, k) {
+    const h = habits.find(x => x.id === id); if (!h) return;
+    h.days = h.days.includes(k) ? h.days.filter(x => x !== k) : [...h.days, k].sort();
+    changed();
+  }
+  function addHabit(name) {
+    name = name.trim(); if (!name) return;
+    habits.push({ id: "h" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, days: [] });
+    changed();
+  }
+  function remove(id) { habits = habits.filter(h => h.id !== id); confirmId = null; changed(); }
+
+  // Backup
+  $("export").onclick = async () => {
+    const json = JSON.stringify({ app: "daily-streaks", saved: new Date().toISOString(), habits }, null, 2);
+    const file = new File([json], `streaks-backup-${todayKey()}.json`, { type: "application/json" });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: "Streaks backup" }); setStatus("Backup ready."); return; }
+    } catch (e) { if (e && e.name === "AbortError") return; }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    setStatus("Backup saved to your downloads.");
+  };
+  $("import").onclick = () => $("import-file").click();
+  $("import-file").onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    try {
+      const restored = clean(JSON.parse(await f.text()));
+      if (!restored.length) { setStatus("That file has no habits in it. Pick a backup saved from this app.", true); return; }
+      habits = restored; changed(); setStatus(`Restored ${restored.length} habit${restored.length === 1 ? "" : "s"}.`);
+    } catch { setStatus("Couldn't read that file. Pick a backup saved from this app.", true); }
+  };
+
+  $("add-form").addEventListener("submit", (e) => { e.preventDefault(); const i = $("new-habit"); addHabit(i.value); i.value = ""; i.blur(); });
+  for (const s of SUGGESTIONS) {
+    const c = document.createElement("button"); c.type = "button"; c.className = "chip"; c.textContent = s;
+    c.onclick = () => addHabit(s); $("chips").append(c);
+  }
+
+  // Keep "today" correct across midnight and when reopening the app
+  let lastDay = todayKey();
+  setInterval(() => { if (todayKey() !== lastDay) { lastDay = todayKey(); render(); } }, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { load(); render(); } });
+
+  load(); render();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
+})();
+</script>
+</body>
+</html>
