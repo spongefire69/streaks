@@ -78,20 +78,20 @@ canvas{width:100%;height:auto;border:1px dashed #999;border-radius:6px;backgroun
 <section>
   <h2>3. Settings</h2>
   <div class="row">
-    <div><label for="labelW">Label width (mm)</label><input id="labelW" type="number" value="80" min="20" max="80"></div>
-    <div><label for="labelH">Label length (mm)</label><input id="labelH" type="number" value="50" min="10" max="200"></div>
+    <div><label for="labelW">Roll width (mm, across the printer)</label><input id="labelW" type="number" value="50" min="20" max="80"></div>
+    <div><label for="labelH">Label length (mm, along the roll)</label><input id="labelH" type="number" value="80" min="10" max="200"></div>
   </div>
   <div class="row">
     <div><label for="media">Paper type</label>
       <select id="media"><option value="10">Labels with gaps</option><option value="11">Continuous roll</option><option value="38">Labels with black marks</option></select></div>
     <div><label for="copies">Copies</label><input id="copies" type="number" value="1" min="1" max="50"></div>
   </div>
-  <label for="rotate"><input id="rotate" type="checkbox"> Rotate 90° (only if your labels feed through sideways)</label>
+  <label for="rotate"><input id="rotate" type="checkbox" checked> Turn the design sideways to fill the label (leave on for 50 × 80 mm rolls)</label>
   <label for="density">Darkness: <span id="densityVal">10</span></label>
   <input id="density" type="range" min="1" max="15" value="10">
   <label for="speed">Speed: <span id="speedVal">3</span> (slower = crisper)</label>
   <input id="speed" type="range" min="1" max="5" value="3">
-  <p class="note">Set for 3.15 × 1.97 in labels (80 × 50 mm), printed the long way across. The M200 print head is 72 mm wide (576 dots at 203 dpi), so an 80 mm label keeps a 4 mm white edge on each side.</p>
+  <p class="note">Set for Phomemo 50 × 80 mm label rolls: each sticker is 3.15 × 1.97 in, and it comes out of the printer short edge first, so the design is printed sideways to fill it. Turn the sticker sideways to read it.</p>
 </section>
 
 <div class="btns"><button id="print" class="primary" disabled>Print</button></div>
