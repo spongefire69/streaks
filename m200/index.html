@@ -80,6 +80,7 @@ canvas{width:100%;height:auto;border:1px dashed #999;border-radius:6px;backgroun
       <select id="media"><option value="10">Labels with gaps</option><option value="11">Continuous roll</option><option value="38">Labels with black marks</option></select></div>
     <div><label for="copies">Copies</label><input id="copies" type="number" value="1" min="1" max="50"></div>
   </div>
+  <label for="rotate"><input id="rotate" type="checkbox" checked> Rotate label 90°</label>
   <label for="density">Darkness: <span id="densityVal">10</span></label>
   <input id="density" type="range" min="1" max="15" value="10">
   <label for="speed">Speed: <span id="speedVal">3</span> (slower = crisper)</label>
@@ -194,7 +195,15 @@ function render(){
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
   // On an 80 mm label the 72 mm head is centred; draw the label as if it were 72 mm wide
-  if (mode === 'design') drawDesign(ctx, W, H); else drawImage(ctx, W, H);
+  const draw = (c2, w, h) => mode === 'design' ? drawDesign(c2, w, h) : drawImage(c2, w, h);
+  if ($('rotate').checked){
+    const o = document.createElement('canvas');
+    o.width = H; o.height = W;
+    const oc = o.getContext('2d');
+    oc.fillStyle = '#fff'; oc.fillRect(0, 0, H, W);
+    draw(oc, H, W);
+    ctx.save(); ctx.translate(W, 0); ctx.rotate(Math.PI/2); ctx.drawImage(o, 0, 0); ctx.restore();
+  } else draw(ctx, W, H);
   const data = ctx.getImageData(0, 0, W, H);
   const bits = toBits(data, W, H, mode === 'image' && $('dither').checked);
   // show the 1-bit result
@@ -316,7 +325,7 @@ $('imgFile').addEventListener('change', e => {
   i.onload = () => { img = i; render(); };
   i.src = URL.createObjectURL(f);
 });
-for (const id of ['toText','fromText','labelW','labelH','dither']) $(id).addEventListener('input', render);
+for (const id of ['toText','fromText','labelW','labelH','dither','rotate']) $(id).addEventListener('input', render);
 $('density').addEventListener('input', e => $('densityVal').textContent = e.target.value);
 $('speed').addEventListener('input', e => $('speedVal').textContent = e.target.value);
 $('connect').addEventListener('click', connect);
