@@ -61,7 +61,7 @@ canvas{width:100%;height:auto;border:1px dashed #999;border-radius:6px;backgroun
   <div id="designFields">
     <label id="pickLabel">Design</label>
     <div id="picker" class="picker" role="group" aria-labelledby="pickLabel"></div>
-    <label for="toText">To (leave blank to write by hand)</label>
+    <label for="toText">To (optional, leave blank to write by hand)</label>
     <input id="toText" type="text" placeholder="e.g. Grandma">
     <label for="fromText">Sign-off</label>
     <input id="fromText" type="text" value="" placeholder="e.g. Love, the family">
@@ -276,17 +276,10 @@ function drawDesign(ctx, W, H, d, to, from){
   ctx.font = 'italic 500 19px "Playfair Display", Georgia, serif';
   ctx.fillText(d.title, 163, 84);
   divider(ctx, d.div);
-  ctx.textAlign = 'left';
-  ctx.font = '600 11px Inter, sans-serif';
-  if ('letterSpacing' in ctx) ctx.letterSpacing = '0.9px';
-  ctx.fillText('TO', 50, 129);
-  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-  const tw = ctx.measureText('TO').width + 2;
-  stroke(ctx, `M${50 + tw + 6} 130.5 H276`, 1.2);
   if (to){
     ctx.textAlign = 'center';
-    ctx.font = 'italic 500 15px "Playfair Display", Georgia, serif';
-    ctx.fillText(to, (50 + tw + 6 + 276)/2, 127);
+    ctx.font = 'italic 500 16px "Playfair Display", Georgia, serif';
+    ctx.fillText(to, 163, 130);
   }
   if (from){
     ctx.textAlign = 'center';
