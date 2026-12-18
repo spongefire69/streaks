@@ -30,6 +30,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .tabs button[aria-pressed=true]{background:var(--ink);color:#fff}
 canvas{width:100%;height:auto;border:1px dashed #999;border-radius:6px;background:#fff;image-rendering:pixelated;display:block}
 .note{font-size:13px;color:#555;margin:8px 0 0}
+.picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:6px}
+.pick{display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:6px;min-height:0;border:1.5px solid var(--line);border-radius:10px;font:500 13px Inter,sans-serif}
+.pick canvas{border:0;border-radius:4px;image-rendering:auto}
+.pick[aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink)}
 #warn{display:none;background:#fff3cd;border-color:#e0c36b}
 </style>
 </head>
@@ -51,10 +55,12 @@ canvas{width:100%;height:auto;border:1px dashed #999;border-radius:6px;backgroun
 <section>
   <h2>2. Label</h2>
   <div class="tabs" role="group" aria-label="Label source">
-    <button id="tabDesign" aria-pressed="true">Snowman label</button>
+    <button id="tabDesign" aria-pressed="true">Christmas labels</button>
     <button id="tabImage" aria-pressed="false">Any picture</button>
   </div>
   <div id="designFields">
+    <label id="pickLabel">Design</label>
+    <div id="picker" class="picker" role="group" aria-labelledby="pickLabel"></div>
     <label for="toText">To (leave blank to write by hand)</label>
     <input id="toText" type="text" placeholder="e.g. Grandma">
     <label for="fromText">Sign-off</label>
@@ -80,12 +86,12 @@ canvas{width:100%;height:auto;border:1px dashed #999;border-radius:6px;backgroun
       <select id="media"><option value="10">Labels with gaps</option><option value="11">Continuous roll</option><option value="38">Labels with black marks</option></select></div>
     <div><label for="copies">Copies</label><input id="copies" type="number" value="1" min="1" max="50"></div>
   </div>
-  <label for="rotate"><input id="rotate" type="checkbox" checked> Rotate label 90°</label>
+  <label for="rotate"><input id="rotate" type="checkbox"> Rotate 90° (only if your labels feed through sideways)</label>
   <label for="density">Darkness: <span id="densityVal">10</span></label>
   <input id="density" type="range" min="1" max="15" value="10">
   <label for="speed">Speed: <span id="speedVal">3</span> (slower = crisper)</label>
   <input id="speed" type="range" min="1" max="5" value="3">
-  <p class="note">The M200 print head is 72 mm wide (576 dots at 203 dpi), so an 80 mm label keeps a 4 mm white edge on each side.</p>
+  <p class="note">Set for 3.15 × 1.97 in labels (80 × 50 mm), printed the long way across. The M200 print head is 72 mm wide (576 dots at 203 dpi), so an 80 mm label keeps a 4 mm white edge on each side.</p>
 </section>
 
 <div class="btns"><button id="print" class="primary" disabled>Print</button></div>
@@ -101,52 +107,175 @@ let device = null, ch = null, mode = 'design', img = null;
 if (!navigator.bluetooth) $('warn').style.display = 'block';
 
 /* ---------- drawing ---------- */
+// Every design is laid out in a 302 × 189 box (3.15 × 1.97 in at 96 px/in), black lines only.
 function stroke(ctx, d, lw){ ctx.lineWidth = lw; ctx.stroke(new Path2D(d)); }
+function fillPath(ctx, d){ ctx.fill(new Path2D(d)); }
 function dot(ctx, x, y, r){ ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI*2); ctx.fill(); }
 function ring(ctx, x, y, r, lw){ ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI*2); ctx.stroke(); }
 function group(ctx, tx, ty, s, fn){ ctx.save(); ctx.translate(tx, ty); ctx.scale(s, s); fn(); ctx.restore(); }
-
+const STAR = 'M5 0.5 L6 4 L9.5 5 L6 6 L5 9.5 L4 6 L0.5 5 L4 4 Z';
+function star(ctx, cx, cy, size, lw){ group(ctx, cx - size/2, cy - size/2, size/10, () => stroke(ctx, STAR, lw*10/size)); }
 function snowflake(ctx){
   stroke(ctx, 'M20 3 V37 M5.3 11.5 L34.7 28.5 M5.3 28.5 L34.7 11.5', 2.6);
   stroke(ctx, 'M16 6 L20 10 L24 6 M16 34 L20 30 L24 34', 2.6);
 }
-function snowman(ctx){
-  const lw = 1.6;
-  stroke(ctx, 'M12 12 H28', lw);
-  stroke(ctx, 'M15 3 H25 V12 H15 Z', lw);
-  stroke(ctx, 'M15 9.5 H25', lw);
-  ring(ctx, 20, 19, 7, lw);
-  ring(ctx, 20, 38, 12, lw);
-  dot(ctx, 17.5, 17.5, 1.1); dot(ctx, 22.5, 17.5, 1.1);
-  stroke(ctx, 'M20 19.8 L25.5 21 L20 22 Z', lw);
-  stroke(ctx, 'M16.5 23.5 Q20 25 23.5 23.5', lw);
-  stroke(ctx, 'M13.5 26 Q20 29 26.5 26', lw);
-  stroke(ctx, 'M23 27.5 L24.5 32.5 L21.5 32.5 L21 28', lw);
-  dot(ctx, 20, 35, 1.1); dot(ctx, 20, 40, 1.1); dot(ctx, 20, 45, 1.1);
-  stroke(ctx, 'M9 35 L1.5 29 M4 31 L2.5 27 M4 31 L0.5 32', lw);
-  stroke(ctx, 'M31 35 L38.5 29 M36 31 L37.5 27 M36 31 L39.5 32', lw);
+
+/* Icons: each drawn in a 100 × 50 box */
+const ICONS = {
+  snowman(ctx){ group(ctx, 31, 0, 0.95, () => {
+    const lw = 1.6;
+    stroke(ctx, 'M12 12 H28', lw); stroke(ctx, 'M15 3 H25 V12 H15 Z', lw); stroke(ctx, 'M15 9.5 H25', lw);
+    ring(ctx, 20, 19, 7, lw); ring(ctx, 20, 38, 12, lw);
+    dot(ctx, 17.5, 17.5, 1.1); dot(ctx, 22.5, 17.5, 1.1);
+    stroke(ctx, 'M20 19.8 L25.5 21 L20 22 Z', lw);
+    stroke(ctx, 'M16.5 23.5 Q20 25 23.5 23.5', lw);
+    stroke(ctx, 'M13.5 26 Q20 29 26.5 26', lw);
+    stroke(ctx, 'M23 27.5 L24.5 32.5 L21.5 32.5 L21 28', lw);
+    dot(ctx, 20, 35, 1.1); dot(ctx, 20, 40, 1.1); dot(ctx, 20, 45, 1.1);
+    stroke(ctx, 'M9 35 L1.5 29 M4 31 L2.5 27 M4 31 L0.5 32', lw);
+    stroke(ctx, 'M31 35 L38.5 29 M36 31 L37.5 27 M36 31 L39.5 32', lw);
+  }); },
+  holly(ctx){ group(ctx, 0, -2, 0.85, () => {
+    const lw = 1.6;
+    stroke(ctx, 'M58 40 C50 30 40 25 28 22 L31 28 L23 27 L26 33 L17 32 L22 37 L15 39 C30 46 46 46 58 40 Z', lw);
+    stroke(ctx, 'M57 39 C46 37 32 34 20 35', lw);
+    stroke(ctx, 'M62 40 C70 30 80 25 92 22 L89 28 L97 27 L94 33 L103 32 L98 37 L105 39 C90 46 74 46 62 40 Z', lw);
+    stroke(ctx, 'M63 39 C74 37 88 34 100 35', lw);
+    ring(ctx, 54, 44, 5, lw); ring(ctx, 66, 44, 5, lw); ring(ctx, 60, 52, 5, lw);
+    stroke(ctx, 'M52.5 42.5 l1.5 -0.8 M64.5 42.5 l1.5 -0.8 M58.5 50.5 l1.5 -0.8', lw);
+  }); },
+  tree(ctx){
+    ctx.translate(0, 3);
+    star(ctx, 50, 5, 10, 1.2);
+    stroke(ctx, 'M50 10 L37 23 H43 L31 36 H40 L27 45 H73 L60 36 H69 L57 23 H63 Z', 1.5);
+    stroke(ctx, 'M46 45 V50 H54 V45', 1.5);
+    stroke(ctx, 'M42 26 Q50 30 58 25 M36 38 Q50 43 64 37', 1);
+    [[44,30],[56,28],[50,40],[41,41],[60,41],[50,20]].forEach(([x,y]) => dot(ctx, x, y, 1.5));
+  },
+  gingerbread(ctx){
+    const lw = 1.5;
+    ring(ctx, 50, 10, 7, lw);
+    stroke(ctx, 'M44 16 C40 17 30 18 30 22.5 C30 27 38 26 42 26 L38.5 43 C37.5 48 44 49.5 45.5 45 L50 36 L54.5 45 C56 49.5 62.5 48 61.5 43 L58 26 C62 26 70 27 70 22.5 C70 18 60 17 56 16', lw);
+    dot(ctx, 47.5, 8.5, 1.1); dot(ctx, 52.5, 8.5, 1.1);
+    stroke(ctx, 'M47 12 Q50 14.5 53 12', 1.1);
+    dot(ctx, 50, 22, 1.3); dot(ctx, 50, 28.5, 1.3);
+    stroke(ctx, 'M33 22.5 q1.5 -2 3 0 q1.5 2 3 0 M61 22.5 q1.5 -2 3 0 q1.5 2 3 0', 1);
+    stroke(ctx, 'M40 42.5 q1.5 1.5 3 0 M57 42.5 q1.5 1.5 3 0', 1);
+  },
+  present(ctx){
+    const lw = 1.5;
+    stroke(ctx, 'M32 22 H68 V48 H32 Z', lw);
+    stroke(ctx, 'M29 15 H71 V22 H29 Z', lw);
+    stroke(ctx, 'M47 15 V48 M53 15 V48', lw);
+    stroke(ctx, 'M50 15 C44 5 33 6 38 12 C40 14.5 45 15 50 15 C55 15 60 14.5 62 12 C67 6 56 5 50 15 Z', lw);
+    stroke(ctx, 'M48 15 L43 21 M52 15 L57 21', lw);
+  },
+  candycanes(ctx){
+    const canes = ['M44 48 V18 A7 7 0 0 0 30 18 V22', 'M56 48 V18 A7 7 0 0 1 70 18 V22'];
+    canes.forEach(d => { ctx.lineCap = 'round'; ctx.strokeStyle = '#000'; stroke(ctx, d, 6.5); ctx.strokeStyle = '#fff'; stroke(ctx, d, 3.5); ctx.strokeStyle = '#000'; });
+    for (let y = 24; y <= 45; y += 5){ stroke(ctx, `M41.5 ${y+1.5} L46.5 ${y-1.5} M53.5 ${y+1.5} L58.5 ${y-1.5}`, 1.2); }
+    stroke(ctx, 'M33 14 L36 17 M38 11.5 L40 15.5 M62 17 L65 14 M60 15.5 L62 11.5', 1.2);
+    stroke(ctx, 'M47 32 C40 25 40 38 47 32 Z M53 32 C60 25 60 38 53 32 Z M48 33 L45 39 M52 33 L55 39', 1.3);
+    ring(ctx, 50, 32, 2.6, 1.3);
+  },
+  ornament(ctx){
+    const lw = 1.5;
+    ring(ctx, 50, 32, 16, lw);
+    stroke(ctx, 'M45 12 H55 V16.5 H45 Z', lw);
+    stroke(ctx, 'M50 12 C46 7 52 3 53.5 7', 1.2);
+    stroke(ctx, 'M35.5 26 Q50 31 64.5 26 M35.5 38 Q50 43 64.5 38', 1.2);
+    stroke(ctx, 'M37 32.5 L41 35.5 L45 32.5 L49 35.5 L53 32.5 L57 35.5 L61 32.5 L63.5 34.5', 1.2);
+    dot(ctx, 44, 21, 1.2); dot(ctx, 56, 21, 1.2); dot(ctx, 50, 22, 1.2); dot(ctx, 50, 44, 1.2); dot(ctx, 43, 43, 1.2); dot(ctx, 57, 43, 1.2);
+  },
+  stocking(ctx){
+    ctx.translate(0, 2);
+    const lw = 1.5;
+    stroke(ctx, 'M42 12 V29 C36 31 29 34 29 40.5 C29 47 39 48.5 47 46.5 C57 44 62 37 62 28 V12', lw);
+    stroke(ctx, 'M39.5 4 H64.5 V12 H39.5 Z', lw);
+    [43,48,53,58].forEach(x => dot(ctx, x, 8, 1.1));
+    stroke(ctx, 'M32 37.5 C35 41.5 39 43 44 42.5', 1.1);
+    stroke(ctx, 'M54 29 C56 33 56 37 54 40', 1.1);
+    star(ctx, 51, 22, 9, 1.1);
+  },
+  wreath(ctx){
+    const cx = 50, cy = 24, R = 16;
+    for (let i = 0; i < 16; i++){
+      const a = i/16*Math.PI*2, x = cx + Math.cos(a)*R, y = cy + Math.sin(a)*R;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI/2 + 0.6);
+      stroke(ctx, 'M-5 0 Q0 -3.4 5 0 Q0 3.4 -5 0 Z M-4 0 H4', 1.1);
+      ctx.restore();
+    }
+    [0.3, 1.4, 2.2, 3.6, 4.3, 5.5].forEach(a => ring(ctx, cx + Math.cos(a)*(R-6), cy + Math.sin(a)*(R-6), 1.8, 1.1));
+    stroke(ctx, 'M50 40 C43 33 37 38 42 42 C44 43.5 47 41.5 50 40 C53 41.5 56 43.5 58 42 C63 38 57 33 50 40 Z', 1.4);
+    stroke(ctx, 'M49 41 L44 49 M51 41 L56 49', 1.4);
+  },
+  reindeer(ctx){
+    const lw = 1.5;
+    stroke(ctx, 'M43 24 C42.5 35 45 43.5 50 45.5 C55 43.5 57.5 35 57 24 C55 19.5 45 19.5 43 24 Z', lw);
+    ring(ctx, 50, 43, 3.2, lw);
+    dot(ctx, 46.5, 30, 1.2); dot(ctx, 53.5, 30, 1.2);
+    stroke(ctx, 'M43.5 23 L35 20.5 L41.5 27 M56.5 23 L65 20.5 L58.5 27', lw);
+    stroke(ctx, 'M46 20.5 L41 9 M41 9 L35 6.5 M41 9 L42.5 2.5 M43.5 14.5 L37.5 14.5', lw);
+    stroke(ctx, 'M54 20.5 L59 9 M59 9 L65 6.5 M59 9 L57.5 2.5 M56.5 14.5 L62.5 14.5', lw);
+  },
+};
+
+const DESIGNS = [
+  { id: 'snowman',     name: 'Snowman',       title: 'Merry Christmas',      border: 'double',  side: 'flakes', div: 'star' },
+  { id: 'holly',       name: 'Holly',         title: 'Season’s Greetings',   border: 'dashed',  side: 'stars',  div: 'dots' },
+  { id: 'tree',        name: 'Tree',          title: 'Merry Christmas',      border: 'scallop', side: 'stars',  div: 'star' },
+  { id: 'gingerbread', name: 'Gingerbread',   title: 'Sweet Holiday Wishes', border: 'dashed',  side: 'dots',   div: 'diamond' },
+  { id: 'present',     name: 'Present',       title: 'Happy Holidays',       border: 'corners', side: 'flakes', div: 'dots' },
+  { id: 'candycanes',  name: 'Candy canes',   title: 'Merry & Bright',       border: 'double',  side: 'stars',  div: 'diamond' },
+  { id: 'ornament',    name: 'Ornament',      title: 'Joy to the World',     border: 'single',  side: 'flakes', div: 'star' },
+  { id: 'stocking',    name: 'Stocking',      title: 'Ho Ho Ho!',            border: 'scallop', side: 'dots',   div: 'dots' },
+  { id: 'wreath',      name: 'Wreath',        title: 'Warm Wishes',          border: 'corners', side: 'stars',  div: 'star' },
+  { id: 'reindeer',    name: 'Reindeer',      title: 'Let It Snow',          border: 'single',  side: 'flakes', div: 'diamond' },
+];
+
+function border(ctx, kind){
+  ctx.lineWidth = 1.8; ctx.beginPath(); ctx.roundRect(7.75, 7.75, 286.5, 173.5, 10); ctx.stroke();
+  if (kind === 'double'){ ctx.lineWidth = 1.1; ctx.beginPath(); ctx.roundRect(11.5, 11.5, 279, 166, 7); ctx.stroke(); }
+  if (kind === 'dashed'){ ctx.save(); ctx.setLineDash([4, 3]); ctx.lineWidth = 1.1; ctx.beginPath(); ctx.roundRect(12, 12, 278, 165, 6); ctx.stroke(); ctx.restore(); }
+  if (kind === 'single'){ ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(12.5, 12.5, 277, 164, 5); ctx.stroke(); }
+  if (kind === 'scallop'){
+    for (let x = 18; x <= 284; x += 7.6){ dot(ctx, x, 13.5, 1); dot(ctx, x, 175.5, 1); }
+    for (let y = 21; y <= 168; y += 7.35){ dot(ctx, 13.5, y, 1); dot(ctx, 288.5, y, 1); }
+  }
+  if (kind === 'corners'){
+    const L = 16;
+    stroke(ctx, `M13 ${13+L} V13 H${13+L} M${289-L} 13 H289 V${13+L} M289 ${176-L} V176 H${289-L} M${13+L} 176 H13 V${176-L}`, 1.2);
+    star(ctx, 19, 19, 6, 0.9); star(ctx, 283, 19, 6, 0.9); star(ctx, 283, 170, 6, 0.9); star(ctx, 19, 170, 6, 0.9);
+  }
 }
 
-// The design is laid out in a 302 × 189 box (3.15 × 1.97 in at 96 px/in)
-function drawDesign(ctx, W, H){
+function sides(ctx, kind){
+  if (kind === 'flakes'){ group(ctx, 70, 26, 0.5, () => snowflake(ctx)); group(ctx, 234, 26, 0.5, () => snowflake(ctx)); }
+  if (kind === 'stars'){ star(ctx, 82, 38, 16, 1.1); star(ctx, 92, 23, 9, 1); star(ctx, 243, 38, 16, 1.1); star(ctx, 233, 23, 9, 1); }
+  if (kind === 'dots'){ [[78,30],[86,38],[88,24],[246,30],[238,38],[236,24]].forEach(([x,y]) => dot(ctx, x, y, 1.8)); }
+}
+
+function divider(ctx, kind){
+  if (kind === 'star'){ stroke(ctx, 'M128 100 H157 M168 100 H197', 1); star(ctx, 162.5, 100, 8, 1); }
+  if (kind === 'dots'){ stroke(ctx, 'M128 100 H153 M172 100 H197', 1); dot(ctx, 157.5, 100, 1.2); dot(ctx, 162.5, 100, 1.2); dot(ctx, 167.5, 100, 1.2); }
+  if (kind === 'diamond'){ stroke(ctx, 'M128 100 H157 M168 100 H197', 1); stroke(ctx, 'M162.5 96.5 L166 100 L162.5 103.5 L159 100 Z', 1); }
+}
+
+function drawDesign(ctx, W, H, d, to, from){
   const s = Math.min(W/302, H/189);
   ctx.save();
   ctx.translate((W - 302*s)/2, (H - 189*s)/2);
   ctx.scale(s, s);
   ctx.strokeStyle = ctx.fillStyle = '#000';
   ctx.lineJoin = ctx.lineCap = 'round';
-  ctx.lineWidth = 1.8; ctx.beginPath(); ctx.roundRect(7.75, 7.75, 286.5, 173.5, 10); ctx.stroke();
-  ctx.lineWidth = 1.1; ctx.beginPath(); ctx.roundRect(11.5, 11.5, 279, 166, 7); ctx.stroke();
+  border(ctx, d.border);
   ring(ctx, 26, 94.5, 7.4, 1.5); ring(ctx, 26, 94.5, 3.5, 1.2);
-  group(ctx, 70, 26, 0.5, () => snowflake(ctx));
-  group(ctx, 234, 26, 0.5, () => snowflake(ctx));
-  group(ctx, 143, 13, 0.95, () => snowman(ctx));
+  sides(ctx, d.side);
+  group(ctx, 113, 13, 1, () => ICONS[d.id](ctx));
   ctx.textAlign = 'center';
   ctx.font = 'italic 500 19px "Playfair Display", Georgia, serif';
-  ctx.fillText('Merry Christmas', 163, 84);
-  stroke(ctx, 'M128 100 H157 M168 100 H197', 1);
-  group(ctx, 158.5, 96, 0.8, () => stroke(ctx, 'M5 0.5 L6 4 L9.5 5 L6 6 L5 9.5 L4 6 L0.5 5 L4 4 Z', 1.2));
-  // To line
+  ctx.fillText(d.title, 163, 84);
+  divider(ctx, d.div);
   ctx.textAlign = 'left';
   ctx.font = '600 11px Inter, sans-serif';
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0.9px';
@@ -154,19 +283,39 @@ function drawDesign(ctx, W, H){
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
   const tw = ctx.measureText('TO').width + 2;
   stroke(ctx, `M${50 + tw + 6} 130.5 H276`, 1.2);
-  const to = $('toText').value.trim();
   if (to){
     ctx.textAlign = 'center';
     ctx.font = 'italic 500 15px "Playfair Display", Georgia, serif';
     ctx.fillText(to, (50 + tw + 6 + 276)/2, 127);
   }
-  const from = $('fromText').value.trim();
   if (from){
     ctx.textAlign = 'center';
     ctx.font = 'italic 500 16px "Playfair Display", Georgia, serif';
     ctx.fillText(from, 163, 163);
   }
   ctx.restore();
+}
+
+let design = DESIGNS[0];
+try { design = DESIGNS.find(x => x.id === localStorage.getItem('m200-design')) || DESIGNS[0]; } catch (e) {}
+
+function buildPicker(){
+  const box = $('picker');
+  box.innerHTML = DESIGNS.map(d => `<button type="button" class="pick" data-id="${d.id}" aria-pressed="${d === design}"><canvas width="302" height="189"></canvas><span>${d.name}</span></button>`).join('');
+  drawThumbs();
+  box.querySelectorAll('.pick').forEach(b => b.addEventListener('click', () => {
+    design = DESIGNS.find(x => x.id === b.dataset.id);
+    try { localStorage.setItem('m200-design', design.id); } catch (e) {}
+    box.querySelectorAll('.pick').forEach(x => x.setAttribute('aria-pressed', x === b));
+    render();
+  }));
+}
+function drawThumbs(){
+  document.querySelectorAll('#picker .pick').forEach(b => {
+    const c = b.querySelector('canvas'), ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 302, 189);
+    drawDesign(ctx, 302, 189, DESIGNS.find(x => x.id === b.dataset.id), '', $('fromText').value.trim());
+  });
 }
 
 function drawImage(ctx, W, H){
@@ -195,7 +344,7 @@ function render(){
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
   // On an 80 mm label the 72 mm head is centred; draw the label as if it were 72 mm wide
-  const draw = (c2, w, h) => mode === 'design' ? drawDesign(c2, w, h) : drawImage(c2, w, h);
+  const draw = (c2, w, h) => mode === 'design' ? drawDesign(c2, w, h, design, $('toText').value.trim(), $('fromText').value.trim()) : drawImage(c2, w, h);
   if ($('rotate').checked){
     const o = document.createElement('canvas');
     o.width = H; o.height = W;
@@ -326,14 +475,16 @@ $('imgFile').addEventListener('change', e => {
   i.src = URL.createObjectURL(f);
 });
 for (const id of ['toText','fromText','labelW','labelH','dither','rotate']) $(id).addEventListener('input', render);
+$('fromText').addEventListener('input', drawThumbs);
 $('density').addEventListener('input', e => $('densityVal').textContent = e.target.value);
 $('speed').addEventListener('input', e => $('speedVal').textContent = e.target.value);
 $('connect').addEventListener('click', connect);
 $('disconnect').addEventListener('click', () => device?.gatt?.disconnect());
 $('print').addEventListener('click', print);
 
+buildPicker();
 render();
-document.fonts?.ready.then(render);
+document.fonts?.ready.then(() => { drawThumbs(); render(); });
 }
 </script>
 </body>
