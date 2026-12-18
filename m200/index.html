@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M200 label printer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f4f4f2;--ink:#111;--line:#d6d6d2;--accent:#111}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif}
+main{max-width:560px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:26px;line-height:1.1;margin:4px 0 16px}
+section{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+h2{font-size:15px;margin:0 0 10px}
+label{display:block;font-size:14px;font-weight:500;margin:10px 0 4px}
+input[type=text],input[type=number],select{width:100%;font:16px Inter,sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+input[type=range]{width:100%}
+.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+button{font:600 16px Inter,sans-serif;min-height:48px;padding:0 18px;border-radius:12px;border:1.5px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer}
+button.primary{background:var(--ink);color:#fff}
+button:disabled{opacity:.4}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #2a6df4;outline-offset:2px}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+.btns button{flex:1 1 140px}
+#status{font-size:14px;margin-top:10px;min-height:21px}
+.tabs{display:flex;gap:8px;margin-bottom:6px}
+.tabs button{flex:1;min-height:44px}
+.tabs button[aria-pressed=true]{background:var(--ink);color:#fff}
+canvas{width:100%;height:auto;border:1px dashed #999;border-radius:6px;background:#fff;image-rendering:pixelated;display:block}
+.note{font-size:13px;color:#555;margin:8px 0 0}
+#warn{display:none;background:#fff3cd;border-color:#e0c36b}
+</style>
+</head>
+<body>
+<main>
+<h1>M200 label printer</h1>
+
+<section id="warn"><strong>Bluetooth isn't available here.</strong> Open this page in Chrome on Android, served over https (not from inside another app). Make sure Bluetooth and Location are on.</section>
+
+<section>
+  <h2>1. Connect</h2>
+  <div class="btns">
+    <button id="connect" class="primary">Connect printer</button>
+    <button id="disconnect" disabled>Disconnect</button>
+  </div>
+  <div id="status" role="status">Not connected. Turn the M200 on, then tap Connect and pick it from the list.</div>
+</section>
+
+<section>
+  <h2>2. Label</h2>
+  <div class="tabs" role="group" aria-label="Label source">
+    <button id="tabDesign" aria-pressed="true">Snowman label</button>
+    <button id="tabImage" aria-pressed="false">Any picture</button>
+  </div>
+  <div id="designFields">
+    <label for="toText">To (leave blank to write by hand)</label>
+    <input id="toText" type="text" placeholder="e.g. Grandma">
+    <label for="fromText">Sign-off</label>
+    <input id="fromText" type="text" value="" placeholder="e.g. Love, the family">
+  </div>
+  <div id="imageFields" hidden>
+    <label for="imgFile">Picture (PNG or JPG, e.g. a label exported from Claude)</label>
+    <input id="imgFile" type="file" accept="image/*">
+    <label for="dither"><input id="dither" type="checkbox"> Photo mode (dithered shading)</label>
+  </div>
+  <label for="preview">Preview, exactly as it will print (black and white)</label>
+  <canvas id="preview" width="576" height="400"></canvas>
+</section>
+
+<section>
+  <h2>3. Settings</h2>
+  <div class="row">
+    <div><label for="labelW">Label width (mm)</label><input id="labelW" type="number" value="80" min="20" max="80"></div>
+    <div><label for="labelH">Label length (mm)</label><input id="labelH" type="number" value="50" min="10" max="200"></div>
+  </div>
+  <div class="row">
+    <div><label for="media">Paper type</label>
+      <select id="media"><option value="10">Labels with gaps</option><option value="11">Continuous roll</option><option value="38">Labels with black marks</option></select></div>
+    <div><label for="copies">Copies</label><input id="copies" type="number" value="1" min="1" max="50"></div>
+  </div>
+  <label for="density">Darkness: <span id="densityVal">10</span></label>
+  <input id="density" type="range" min="1" max="15" value="10">
+  <label for="speed">Speed: <span id="speedVal">3</span> (slower = crisper)</label>
+  <input id="speed" type="range" min="1" max="5" value="3">
+  <p class="note">The M200 print head is 72 mm wide (576 dots at 203 dpi), so an 80 mm label keeps a 4 mm white edge on each side.</p>
+</section>
+
+<div class="btns"><button id="print" class="primary" disabled>Print</button></div>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const DPMM = 8; // 203 dpi ≈ 8 dots per mm
+const HEAD = 576; // printable dots across
+let device = null, ch = null, mode = 'design', img = null;
+
+if (!navigator.bluetooth) $('warn').style.display = 'block';
+
+/* ---------- drawing ---------- */
+function stroke(ctx, d, lw){ ctx.lineWidth = lw; ctx.stroke(new Path2D(d)); }
+function dot(ctx, x, y, r){ ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI*2); ctx.fill(); }
+function ring(ctx, x, y, r, lw){ ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI*2); ctx.stroke(); }
+function group(ctx, tx, ty, s, fn){ ctx.save(); ctx.translate(tx, ty); ctx.scale(s, s); fn(); ctx.restore(); }
+
+function snowflake(ctx){
+  stroke(ctx, 'M20 3 V37 M5.3 11.5 L34.7 28.5 M5.3 28.5 L34.7 11.5', 2.6);
+  stroke(ctx, 'M16 6 L20 10 L24 6 M16 34 L20 30 L24 34', 2.6);
+}
+function snowman(ctx){
+  const lw = 1.6;
+  stroke(ctx, 'M12 12 H28', lw);
+  stroke(ctx, 'M15 3 H25 V12 H15 Z', lw);
+  stroke(ctx, 'M15 9.5 H25', lw);
+  ring(ctx, 20, 19, 7, lw);
+  ring(ctx, 20, 38, 12, lw);
+  dot(ctx, 17.5, 17.5, 1.1); dot(ctx, 22.5, 17.5, 1.1);
+  stroke(ctx, 'M20 19.8 L25.5 21 L20 22 Z', lw);
+  stroke(ctx, 'M16.5 23.5 Q20 25 23.5 23.5', lw);
+  stroke(ctx, 'M13.5 26 Q20 29 26.5 26', lw);
+  stroke(ctx, 'M23 27.5 L24.5 32.5 L21.5 32.5 L21 28', lw);
+  dot(ctx, 20, 35, 1.1); dot(ctx, 20, 40, 1.1); dot(ctx, 20, 45, 1.1);
+  stroke(ctx, 'M9 35 L1.5 29 M4 31 L2.5 27 M4 31 L0.5 32', lw);
+  stroke(ctx, 'M31 35 L38.5 29 M36 31 L37.5 27 M36 31 L39.5 32', lw);
+}
+
+// The design is laid out in a 302 × 189 box (3.15 × 1.97 in at 96 px/in)
+function drawDesign(ctx, W, H){
+  const s = Math.min(W/302, H/189);
+  ctx.save();
+  ctx.translate((W - 302*s)/2, (H - 189*s)/2);
+  ctx.scale(s, s);
+  ctx.strokeStyle = ctx.fillStyle = '#000';
+  ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.lineWidth = 1.8; ctx.beginPath(); ctx.roundRect(7.75, 7.75, 286.5, 173.5, 10); ctx.stroke();
+  ctx.lineWidth = 1.1; ctx.beginPath(); ctx.roundRect(11.5, 11.5, 279, 166, 7); ctx.stroke();
+  ring(ctx, 26, 94.5, 7.4, 1.5); ring(ctx, 26, 94.5, 3.5, 1.2);
+  group(ctx, 70, 26, 0.5, () => snowflake(ctx));
+  group(ctx, 234, 26, 0.5, () => snowflake(ctx));
+  group(ctx, 143, 13, 0.95, () => snowman(ctx));
+  ctx.textAlign = 'center';
+  ctx.font = 'italic 500 19px "Playfair Display", Georgia, serif';
+  ctx.fillText('Merry Christmas', 163, 84);
+  stroke(ctx, 'M128 100 H157 M168 100 H197', 1);
+  group(ctx, 158.5, 96, 0.8, () => stroke(ctx, 'M5 0.5 L6 4 L9.5 5 L6 6 L5 9.5 L4 6 L0.5 5 L4 4 Z', 1.2));
+  // To line
+  ctx.textAlign = 'left';
+  ctx.font = '600 11px Inter, sans-serif';
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0.9px';
+  ctx.fillText('TO', 50, 129);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  const tw = ctx.measureText('TO').width + 2;
+  stroke(ctx, `M${50 + tw + 6} 130.5 H276`, 1.2);
+  const to = $('toText').value.trim();
+  if (to){
+    ctx.textAlign = 'center';
+    ctx.font = 'italic 500 15px "Playfair Display", Georgia, serif';
+    ctx.fillText(to, (50 + tw + 6 + 276)/2, 127);
+  }
+  const from = $('fromText').value.trim();
+  if (from){
+    ctx.textAlign = 'center';
+    ctx.font = 'italic 500 16px "Playfair Display", Georgia, serif';
+    ctx.fillText(from, 163, 163);
+  }
+  ctx.restore();
+}
+
+function drawImage(ctx, W, H){
+  if (!img){
+    ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.font = '500 22px Inter, sans-serif';
+    ctx.fillText('Choose a picture above', W/2, H/2);
+    return;
+  }
+  const s = Math.min(W/img.width, H/img.height);
+  const w = img.width*s, h = img.height*s;
+  ctx.drawImage(img, (W-w)/2, (H-h)/2, w, h);
+}
+
+/* ---------- raster ---------- */
+function sizes(){
+  const lw = Math.max(20, Math.min(80, +$('labelW').value || 80));
+  const lh = Math.max(10, Math.min(200, +$('labelH').value || 50));
+  const usable = Math.min(HEAD, Math.floor(lw*DPMM/8)*8);
+  return { W: usable, H: Math.round(lh*DPMM) };
+}
+
+function render(){
+  const { W, H } = sizes();
+  const c = $('preview');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  // On an 80 mm label the 72 mm head is centred; draw the label as if it were 72 mm wide
+  if (mode === 'design') drawDesign(ctx, W, H); else drawImage(ctx, W, H);
+  const data = ctx.getImageData(0, 0, W, H);
+  const bits = toBits(data, W, H, mode === 'image' && $('dither').checked);
+  // show the 1-bit result
+  const px = data.data;
+  for (let i = 0; i < W*H; i++){
+    const on = (bits[(i/W|0)*(W/8) + ((i%W)>>3)] >> (7 - (i%W & 7))) & 1;
+    px[i*4] = px[i*4+1] = px[i*4+2] = on ? 0 : 255; px[i*4+3] = 255;
+  }
+  ctx.putImageData(data, 0, 0);
+  return { W, H, bits };
+}
+
+function toBits(data, W, H, dither){
+  const px = data.data, g = new Float32Array(W*H);
+  for (let i = 0; i < W*H; i++){
+    const a = px[i*4+3]/255;
+    g[i] = (0.299*px[i*4] + 0.587*px[i*4+1] + 0.114*px[i*4+2])*a + 255*(1-a);
+  }
+  const out = new Uint8Array(W/8*H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++){
+    const i = y*W + x, v = g[i];
+    const black = dither ? v < 128 : v < 190;
+    if (black) out[y*(W/8) + (x>>3)] |= 0x80 >> (x & 7);
+    if (dither){
+      const e = v - (black ? 0 : 255);
+      if (x+1 < W) g[i+1] += e*7/16;
+      if (y+1 < H){
+        if (x > 0) g[i+W-1] += e*3/16;
+        g[i+W] += e*5/16;
+        if (x+1 < W) g[i+W+1] += e/16;
+      }
+    }
+  }
+  return out;
+}
+
+/* ---------- printer ---------- */
+const status = t => $('status').textContent = t;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function connect(){
+  try {
+    status('Looking for printers…');
+    device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [0xff00] });
+    device.addEventListener('gattserverdisconnected', onDisconnect);
+    status('Connecting to ' + (device.name || 'printer') + '…');
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(0xff00);
+    ch = await svc.getCharacteristic(0xff02);
+    status('Connected to ' + (device.name || 'printer') + '. Ready to print.');
+    $('print').disabled = false; $('disconnect').disabled = false; $('connect').disabled = true;
+  } catch (e){
+    status(e.name === 'NotFoundError' ? 'No printer chosen.' : 'Could not connect: ' + e.message);
+  }
+}
+function onDisconnect(){
+  ch = null;
+  $('print').disabled = true; $('disconnect').disabled = true; $('connect').disabled = false;
+  status('Disconnected.');
+}
+
+async function send(bytes){
+  const n = 128;
+  const noResp = ch.properties.writeWithoutResponse && ch.writeValueWithoutResponse;
+  for (let i = 0; i < bytes.length; i += n){
+    const part = bytes.slice(i, i + n);
+    if (noResp){ await ch.writeValueWithoutResponse(part); await sleep(8); }
+    else await ch.writeValueWithResponse(part);
+  }
+}
+
+function job({ W, H, bits }){
+  const wb = W/8;
+  const head = [
+    0x1b, 0x4e, 0x0d, +$('speed').value,   // print speed
+    0x1b, 0x4e, 0x04, +$('density').value, // darkness
+    0x1f, 0x11, +$('media').value,          // paper type
+    0x1d, 0x76, 0x30, 0x00, wb & 255, wb >> 8, H & 255, H >> 8 // raster image
+  ];
+  const foot = [0x1f, 0xf0, 0x05, 0x00, 0x1f, 0xf0, 0x03, 0x00];
+  const out = new Uint8Array(head.length + bits.length + foot.length);
+  out.set(head, 0); out.set(bits, head.length); out.set(foot, head.length + bits.length);
+  return out;
+}
+
+async function print(){
+  if (!ch) return;
+  $('print').disabled = true;
+  try {
+    const r = render();
+    const n = Math.max(1, Math.min(50, +$('copies').value || 1));
+    for (let k = 1; k <= n; k++){
+      status(`Printing ${k} of ${n}…`);
+      await send(job(r));
+      await sleep(1200);
+    }
+    status(`Sent ${n} label${n > 1 ? 's' : ''} to the printer.`);
+  } catch (e){
+    status('Print failed: ' + e.message);
+  } finally {
+    $('print').disabled = !ch;
+  }
+}
+
+/* ---------- wiring ---------- */
+function setMode(m){
+  mode = m;
+  $('tabDesign').setAttribute('aria-pressed', m === 'design');
+  $('tabImage').setAttribute('aria-pressed', m === 'image');
+  $('designFields').hidden = m !== 'design';
+  $('imageFields').hidden = m !== 'image';
+  render();
+}
+$('tabDesign').addEventListener('click', () => setMode('design'));
+$('tabImage').addEventListener('click', () => setMode('image'));
+$('imgFile').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const i = new Image();
+  i.onload = () => { img = i; render(); };
+  i.src = URL.createObjectURL(f);
+});
+for (const id of ['toText','fromText','labelW','labelH','dither']) $(id).addEventListener('input', render);
+$('density').addEventListener('input', e => $('densityVal').textContent = e.target.value);
+$('speed').addEventListener('input', e => $('speedVal').textContent = e.target.value);
+$('connect').addEventListener('click', connect);
+$('disconnect').addEventListener('click', () => device?.gatt?.disconnect());
+$('print').addEventListener('click', print);
+
+render();
+document.fonts?.ready.then(render);
+}
+</script>
+</body>
+</html>
